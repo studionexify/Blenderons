@@ -1,0 +1,28 @@
+schema_version = "1.0.0"
+
+id = "bambu_slicer"
+version = "0.1.0"
+name = "Bambu Slicer"
+tagline = "Slice selected meshes with the Bambu Studio CLI and preview the G-code in the viewport"
+maintainer = "Studio Nexify <connect@studionexify.com>"
+type = "add-on"
+
+website = "https://github.com/studionexify/blenderons"
+
+tags = ["3D View", "Import-Export"]
+
+blender_version_min = "4.2.0"
+
+license = ["SPDX:GPL-3.0-or-later"]
+
+[permissions]
+files = "Read Bambu Studio profiles, write temporary slicing files and run the Bambu Studio executable"
+
+[build]
+paths_exclude_pattern = [
+  "__pycache__/",
+  "/tests/",
+  "/.git/",
+  "*.pyc",
+  "/README.md",
+]
