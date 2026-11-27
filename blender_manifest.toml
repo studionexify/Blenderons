@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "bambu_slicer"
-version = "0.1.1"
+version = "0.2.0"
 name = "Bambu Slicer"
 tagline = "Slice meshes with Bambu Studio and preview G-code"
 maintainer = "Studio Nexify <connect@studionexify.com>"

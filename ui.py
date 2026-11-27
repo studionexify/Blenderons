@@ -39,9 +39,26 @@ class BAMBU_PT_main(_Base, Panel):
         col.prop(s, "filament", text="Filament")
         col.prop(s, "process", text="Process")
         col.prop(s, "unit_mode", text="Units")
+        col.prop(s, "placement")
+        col.prop(s, "show_volume")
         row = layout.row(align=True)
         row.operator("bambu.reset_to_preset", icon="LOOP_BACK")
         row.operator("bambu.reload_profiles", text="", icon="FILE_REFRESH")
+
+        a = s.bed_area
+        box = layout.box()
+        box.label(text="Build volume: %g × %g × %g mm" % (a[2] - a[0], a[3] - a[1], s.bed_height), icon="MESH_CUBE")
+        bb = gcode_parser.selection_bbox_bu(context.selected_objects)
+        if bb:
+            us = context.scene.unit_settings
+            mm = 1.0 if (s.unit_mode == "MM" or us.system == "NONE") else us.scale_length * 1000.0
+            fits, size, over = gcode_parser.volume_check(bb, a, s.bed_height, mm, s.placement == "KEEP")
+            box.label(text="Model: %.1f × %.1f × %.1f mm" % size)
+            if fits:
+                box.label(text="Fits on the plate", icon="CHECKMARK")
+            else:
+                box.alert = True
+                box.label(text="Out of bounds by %.1f mm" % over, icon="ERROR")
 
         layout.separator()
         col = layout.column()

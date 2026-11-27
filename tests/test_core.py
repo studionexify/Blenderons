@@ -112,7 +112,7 @@ def test_profiles():
         assert b["filament"]["textured_plate_temp"] == ["60"]
         assert b["process"]["wall_loops"] == "4"
         cli = profiles.prepare_for_cli(b, m, proc[0], "Bambu PLA Basic @BBL A1")
-        assert cli["process"]["from"] == "User" and cli["process"]["compatible_printers"] == [] and "inherits" not in cli["machine"]
+        assert cli["process"]["from"] == "User" and "compatible_printers" not in cli["process"] and "inherits" not in cli["machine"]
         json.dumps(cli)
 
         # cycle + dangling parent tolerated
@@ -200,6 +200,24 @@ def test_preview_arrays():
     assert len(off) == 3
 
 
+def test_volume_and_custom_profiles():
+    ok, size, over = gp.volume_check(((0, 0, 0), (20, 20, 20)), (0, 0, 256, 256), 256, 1.0, False)
+    assert ok and over == 0
+    ok, size, over = gp.volume_check(((0, 0, 0), (300, 20, 20)), (0, 0, 256, 256), 256, 1.0, False)
+    assert not ok and abs(over - 44) < 1e-6
+    # KEEP mode: plate centre is world origin -> a box at x 120..150 sticks out of a 256 plate
+    ok, _s, over = gp.volume_check(((120, 0, 0), (150, 10, 10)), (0, 0, 256, 256), 256, 1.0, True)
+    assert not ok and abs(over - 22) < 1e-6, over
+    ok, _s, over = gp.volume_check(((-10, -10, 0), (10, 10, 10)), (0, 0, 256, 256), 256, 1.0, True)
+    assert ok
+    db = profiles.ProfileDB("", extra_roots=[os.path.join(ROOT, "custom_profiles")])
+    assert {"Elegoo Neptune 4 Max", "Snapmaker U1"} <= set(db.machine_models())
+    m = db.machine_preset("Elegoo Neptune 4 Max", "0.4")
+    assert profiles.printable_area(db.resolve("machine", m)) == ((0.0, 0.0), (420.0, 420.0), 480.0)
+    assert db.processes_for(m) and db.filaments_for(m)
+    assert "PRINT_START" in db.resolve("machine", db.machine_preset("Snapmaker U1", "0.4"))["machine_start_gcode"]
+
+
 def fake_bpy():
     """Minimal bpy stand-in so the Blender-facing modules at least import."""
     bpy = types.ModuleType("bpy")
@@ -207,7 +225,7 @@ def fake_bpy():
     bpy.types = types.SimpleNamespace(Operator=_B, Panel=_B, PropertyGroup=_B, AddonPreferences=_B,
                                       Scene=_B, SpaceView3D=_B)
     props = types.ModuleType("bpy.props")
-    for n in ("BoolProperty", "EnumProperty", "FloatProperty", "IntProperty", "StringProperty", "PointerProperty"):
+    for n in ("BoolProperty", "EnumProperty", "FloatProperty", "FloatVectorProperty", "IntProperty", "StringProperty", "PointerProperty"):
         setattr(props, n, lambda *a, **k: (n, k))
     bpy.props = props
     bpy.app = types.SimpleNamespace(handlers=types.SimpleNamespace(persistent=lambda f: f, load_post=[]),
@@ -261,5 +279,5 @@ def test_blender_modules_import():
 
 
 if __name__ == "__main__":
-    for fn in (test_profiles, test_gcode, test_preview_arrays, test_blender_modules_import):
+    for fn in (test_profiles, test_gcode, test_preview_arrays, test_volume_and_custom_profiles, test_blender_modules_import):
         fn(); print("ok", fn.__name__)

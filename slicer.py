@@ -232,12 +232,22 @@ class BAMBU_OT_slice_selected(Operator):
         tris_bu = collect_triangles(context, objs)
         lo_bu, hi_bu = tris_bu.reshape(-1, 3).min(axis=0), tris_bu.reshape(-1, 3).max(axis=0)
         (px0, py0), (px1, py1), pz = profiles.printable_area(cli["machine"])
-        size_mm = (hi_bu - lo_bu) * factor
-        if size_mm[0] > px1 - px0 or size_mm[1] > py1 - py0 or size_mm[2] > pz:
-            self.report({"WARNING"}, "Model is %.0f×%.0f×%.0f mm – larger than the build volume. "
-                        "Check the Scene Units setting." % tuple(size_mm))
-        tris_mm = (tris_bu - np.array([(lo_bu[0] + hi_bu[0]) / 2, (lo_bu[1] + hi_bu[1]) / 2, lo_bu[2]])) * factor
-        tris_mm += np.array([(px0 + px1) / 2, (py0 + py1) / 2, 0.0])
+        keep = s.placement == "KEEP"
+        fits, size_mm, over = gcode_parser.volume_check(
+            (tuple(lo_bu), tuple(hi_bu)), (px0, py0, px1, py1), pz, factor, keep)
+        if not fits:
+            msg = ("Model is %.0f×%.0f×%.0f mm and sticks out of the %.0f×%.0f×%.0f mm build volume by %.1f mm"
+                   % (tuple(size_mm) + (px1 - px0, py1 - py0, pz, over)))
+            if keep:
+                raise SliceError(msg + ". Move it inside the yellow box (plate centre = world origin) or use "
+                                       "Placement: Centre on Plate.")
+            self.report({"WARNING"}, msg + ". Check the Scene Units setting.")
+        cx, cy = (px0 + px1) / 2, (py0 + py1) / 2
+        if keep:  # plate centre = world origin, model where it is
+            tris_mm = tris_bu * factor + np.array([cx, cy, 0.0])
+        else:     # centre on the plate and rest on it
+            tris_mm = (tris_bu - np.array([(lo_bu[0] + hi_bu[0]) / 2, (lo_bu[1] + hi_bu[1]) / 2, lo_bu[2]])) * factor
+            tris_mm += np.array([cx, cy, 0.0])
 
         job = Job()
         job.work_dir = tempfile.mkdtemp(prefix="bambu_slice_")

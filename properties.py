@@ -1,9 +1,10 @@
 """Blender property groups mirroring Bambu Studio's slicing settings."""
 
+import os
 import zlib
 
 import bpy
-from bpy.props import BoolProperty, EnumProperty, FloatProperty, IntProperty, StringProperty
+from bpy.props import BoolProperty, EnumProperty, FloatProperty, FloatVectorProperty, IntProperty, StringProperty
 
 from . import gcode_parser, profiles
 
@@ -36,7 +37,9 @@ def get_db(force=False):
     root = profiles.normalize_profiles_dir(bpy.path.abspath(root)) if root else ""
     if force or _db["root"] != root or _db["db"] is None:
         _db["root"] = root
-        _db["db"] = profiles.ProfileDB(root) if root else None
+        # custom_profiles/ ships extra printers (Elegoo Neptune 4 Max, Snapmaker U1) extracted from sample G-code
+        extra = os.path.join(os.path.dirname(os.path.abspath(__file__)), "custom_profiles")
+        _db["db"] = profiles.ProfileDB(root, extra_roots=[extra])
     return _db["db"]
 
 
@@ -120,6 +123,9 @@ def load_presets(s):
     if not db or not machine or s.process == "NONE" or s.filament == "NONE":
         return False
     bundle = db.bundle(machine, s.process, s.filament)
+    (x0, y0), (x1, y1), h = profiles.printable_area(bundle["machine"])
+    s.bed_area = (x0, y0, x1, y1)
+    s.bed_height = h
     _failed.clear()
     with _Guard():
         for spec in profiles.SETTINGS:
@@ -228,6 +234,19 @@ def _build_settings_class():
             default="MM",
         ),
         "initialized": BoolProperty(default=False, description="Preset values have been loaded once"),
+        "bed_area": FloatVectorProperty(size=4, default=(0, 0, 256, 256)),
+        "bed_height": FloatProperty(default=256.0),
+        "show_volume": BoolProperty(
+            name="Show Build Volume", default=True, update=lambda s, c: gcode_parser.tag_redraw(),
+            description="Draw the printer's build volume and the selection's bounding box in the viewport"),
+        "placement": EnumProperty(
+            name="Placement",
+            description="Where the model sits on the plate when sliced",
+            items=[
+                ("CENTER", "Centre on Plate", "Centre the selection on the plate, resting on it (size check only)"),
+                ("KEEP", "As in Viewport", "The plate centre is the world origin; slice exactly where the model is"),
+            ],
+            default="CENTER"),
         "busy": BoolProperty(default=False),
         "status": StringProperty(default=""),
         "gcode_path": StringProperty(default="", subtype="FILE_PATH"),

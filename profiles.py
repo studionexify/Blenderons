@@ -177,8 +177,9 @@ def first(v, default=""):
 class ProfileDB:
     """In-memory index of all Bambu Studio JSON presets below one ``BBL`` folder."""
 
-    def __init__(self, root):
-        self.root = normalize_profiles_dir(root) or root
+    def __init__(self, root, extra_roots=()):
+        self.root = normalize_profiles_dir(root) or root if root else ""
+        self.extra_roots = [r for r in extra_roots if r and os.path.isdir(r)]
         self.index = {k: {} for k in KINDS}  # kind -> preset name -> raw dict
         self.errors = []
         self._resolved = {}
@@ -187,8 +188,8 @@ class ProfileDB:
 
     # -- loading ------------------------------------------------------------
     def scan(self):
-        for kind in KINDS:
-            base = os.path.join(self.root, kind)
+        for kind, root in [(k, r) for r in [self.root] + self.extra_roots if r for k in KINDS]:
+            base = os.path.join(root, kind)
             if not os.path.isdir(base):
                 continue
             for dirpath, _dirs, files in os.walk(base):
@@ -562,9 +563,10 @@ def prepare_for_cli(bundle, machine_name, process_name, filament_name):
     p["print_settings_id"] = process_name
     f["filament_settings_id"] = [filament_name]
     # The CLI rejects presets whose compatibility list does not name the machine.
+    # Bambu Studio's own project files carry no compatibility keys at all, so drop them.
     for d in (p, f):
-        d["compatible_printers"] = []
-        d["compatible_printers_condition"] = ""
+        d.pop("compatible_printers", None)
+        d.pop("compatible_printers_condition", None)
     return {"machine": m, "process": p, "filament": f}
 
 

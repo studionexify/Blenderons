@@ -1,0 +1,272 @@
+{
+ "auxiliary_fan": "1",
+ "bed_custom_model": "",
+ "bed_custom_texture": "",
+ "bed_exclude_area": [],
+ "before_layer_change_gcode": ";BEFORE_LAYER_CHANGE\nG92 E0\n;[layer_z]\n\n",
+ "change_filament_gcode": "M600",
+ "cooling_filter_enabled": "0",
+ "curr_bed_type": "High Temp Plate",
+ "default_filament_profile": [
+  "Elegoo Generic PLA @0.4 nozzle"
+ ],
+ "default_print_profile": "0.20mm Standard @Elegoo Neptune4Max 0.4 nozzle",
+ "deretraction_speed": [
+  "45"
+ ],
+ "extruder_ams_count": [
+  "1#0|4#0",
+  "1#0|4#0"
+ ],
+ "extruder_clearance_dist_to_rod": "47",
+ "extruder_clearance_height_to_lid": "34",
+ "extruder_clearance_height_to_rod": "34",
+ "extruder_clearance_max_radius": "47",
+ "extruder_colour": [
+  "#FCE94F"
+ ],
+ "extruder_max_nozzle_count": [
+  "1"
+ ],
+ "extruder_nozzle_stats": [
+  "Standard#1"
+ ],
+ "extruder_offset": [
+  "0x0"
+ ],
+ "extruder_printable_area": [],
+ "extruder_printable_height": [
+  "0"
+ ],
+ "extruder_type": [
+  "Direct Drive"
+ ],
+ "extruder_variant_list": [
+  "Direct Drive Standard"
+ ],
+ "from": "User",
+ "gcode_flavor": "klipper",
+ "head_wrap_detect_zone": [],
+ "host_type": "octoprint",
+ "hotend_cooling_rate": [
+  "2"
+ ],
+ "instantiation": "true",
+ "layer_change_gcode": ";AFTER_LAYER_CHANGE\n;[layer_z]",
+ "long_retractions_when_cut": [
+  "0"
+ ],
+ "long_retractions_when_ec": [
+  "0",
+  "0",
+  "0",
+  "0",
+  "0",
+  "0",
+  "0",
+  "0",
+  "0",
+  "0",
+  "0",
+  "0",
+  "0",
+  "0",
+  "0",
+  "0"
+ ],
+ "machine_end_gcode": ";PRINT_END\nG91 ;Relative positionning\nG1 E-2 F2700 ;Retract a bit\nG1 E-8 X5 Y5 Z3 F3000 ;Retract\nG90 ;Absolute positionning\nG1 X10 Y400 F6000;Finish print\nM106 S0 ;Turn-off fan\nM104 S0 ;Turn-off hotend\nM140 S0 ;Turn-off bed\nM84 X Y E ;Disable all steppers but Z",
+ "machine_hotend_change_time": "0",
+ "machine_load_filament_time": "0",
+ "machine_max_acceleration_e": [
+  "5000",
+  "5000"
+ ],
+ "machine_max_acceleration_extruding": [
+  "10000",
+  "10000"
+ ],
+ "machine_max_acceleration_retracting": [
+  "10000",
+  "10000"
+ ],
+ "machine_max_acceleration_travel": [
+  "10000",
+  "10000"
+ ],
+ "machine_max_acceleration_x": [
+  "10000",
+  "10000"
+ ],
+ "machine_max_acceleration_y": [
+  "10000",
+  "10000"
+ ],
+ "machine_max_acceleration_z": [
+  "500",
+  "500"
+ ],
+ "machine_max_jerk_e": [
+  "5",
+  "5"
+ ],
+ "machine_max_jerk_x": [
+  "9",
+  "9"
+ ],
+ "machine_max_jerk_y": [
+  "9",
+  "9"
+ ],
+ "machine_max_jerk_z": [
+  "0.4",
+  "0.4"
+ ],
+ "machine_max_speed_e": [
+  "60",
+  "60"
+ ],
+ "machine_max_speed_x": [
+  "300",
+  "300"
+ ],
+ "machine_max_speed_y": [
+  "300",
+  "300"
+ ],
+ "machine_max_speed_z": [
+  "12",
+  "12"
+ ],
+ "machine_min_extruding_rate": [
+  "0",
+  "0"
+ ],
+ "machine_min_travel_rate": [
+  "0",
+  "0"
+ ],
+ "machine_pause_gcode": "PAUSE",
+ "machine_prepare_compensation_time": "260",
+ "machine_start_gcode": ";ELEGOO NEPTUNE 4 MAX\nM220 S100 ;Set the feed speed to 100%\nM221 S100 ;Set the flow rate to 100%\nM104 S140\nM190 S[bed_temperature_initial_layer_single]\nG90\nG28 ;home\nG1 Z10 F300\nG1 X165 Y0.5 F6000\nG1 Z0 F300\nM109 S[nozzle_temperature_initial_layer]\nG92 E0 ;Reset Extruder\nG1 X165 Y0.5 Z0.4 F300 ;Move to start position\nG1 X265 E30 F400 ;Draw the first line\nG1 Z0.6 F120.0 ;Move to side a little\nG1 X260 F3000\nG92 E0 ;Reset Extruder",
+ "machine_switch_extruder_time": "5",
+ "machine_unload_filament_time": "0",
+ "max_layer_height": [
+  "0.32"
+ ],
+ "min_layer_height": [
+  "0.08"
+ ],
+ "name": "Elegoo Neptune 4 Max 0.4 nozzle",
+ "nozzle_diameter": [
+  "0.4"
+ ],
+ "nozzle_volume": [
+  "0"
+ ],
+ "nozzle_volume_type": [
+  "Standard"
+ ],
+ "printable_area": [
+  "0x0",
+  "420x0",
+  "420x420",
+  "0x420"
+ ],
+ "printable_height": "480",
+ "printer_extruder_id": [
+  "1"
+ ],
+ "printer_extruder_variant": [
+  "Direct Drive Standard"
+ ],
+ "printer_model": "Elegoo Neptune 4 Max",
+ "printer_notes": "",
+ "printer_structure": "undefine",
+ "printer_technology": "FFF",
+ "printer_variant": "0.4",
+ "retract_before_wipe": [
+  "85%"
+ ],
+ "retract_length_toolchange": [
+  "2"
+ ],
+ "retract_lift_above": [
+  "0"
+ ],
+ "retract_lift_below": [
+  "0"
+ ],
+ "retract_restart_extra": [
+  "0"
+ ],
+ "retract_restart_extra_toolchange": [
+  "0"
+ ],
+ "retract_when_changing_layer": [
+  "1"
+ ],
+ "retraction_distances_when_cut": [
+  "18"
+ ],
+ "retraction_distances_when_ec": [
+  "10",
+  "10",
+  "10",
+  "10",
+  "10",
+  "10",
+  "10",
+  "10",
+  "10",
+  "10",
+  "10",
+  "10",
+  "10",
+  "10",
+  "10",
+  "10"
+ ],
+ "retraction_length": [
+  "0.7"
+ ],
+ "retraction_minimum_travel": [
+  "1"
+ ],
+ "retraction_speed": [
+  "60"
+ ],
+ "scan_first_layer": "0",
+ "silent_mode": "0",
+ "single_extruder_multi_material": "1",
+ "support_air_filtration": "0",
+ "support_chamber_temp_control": "0",
+ "template_custom_gcode": "",
+ "thumbnail_size": [
+  "50x50"
+ ],
+ "time_lapse_gcode": "",
+ "type": "machine",
+ "use_firmware_retraction": "0",
+ "use_relative_e_distances": "1",
+ "wipe": [
+  "1"
+ ],
+ "wipe_distance": [
+  "1"
+ ],
+ "wipe_speed": "80%",
+ "wipe_tower_no_sparse_layers": "0",
+ "wipe_tower_rotation_angle": "0",
+ "wipe_tower_x": [
+  "165"
+ ],
+ "wipe_tower_y": [
+  "250"
+ ],
+ "z_hop": [
+  "0.4"
+ ],
+ "z_hop_types": [
+  "Normal Lift"
+ ]
+}

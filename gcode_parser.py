@@ -56,6 +56,8 @@ _ALIASES = {
     # Cura
     "wall-outer": "Outer wall", "wall-inner": "Inner wall", "skin": "Top surface", "fill": "Sparse infill",
     "support-interface": "Support interface",
+    # seen in real Bambu Studio / Snapmaker Orca output
+    "floating vertical shell": "Overhang wall", "internal bridge": "Bridge",
 }
 
 _META_KEYS = (
@@ -430,6 +432,111 @@ def _ramp(t):
     return np.stack([r, g, b, np.ones_like(t)], axis=1).astype(np.float32)
 
 
+def tag_redraw():
+    _tag_redraw()
+
+
+def selection_bbox_bu(objects):
+    """World bbox (min, max) in Blender units of MESH objects, from their bound boxes."""
+    from mathutils import Vector
+
+    lo = [math.inf] * 3
+    hi = [-math.inf] * 3
+    for ob in objects:
+        if ob.type != "MESH":
+            continue
+        mw = ob.matrix_world
+        for c in ob.bound_box:
+            p = mw @ Vector(c)
+            for i in range(3):
+                lo[i] = min(lo[i], p[i])
+                hi[i] = max(hi[i], p[i])
+    return None if lo[0] == math.inf else (tuple(lo), tuple(hi))
+
+
+def volume_check(bb, area, height, mm_per_bu, keep):
+    """Return (fits, size_mm, overshoot_mm).  ``area`` = (x0,y0,x1,y1) mm; bed centre = world origin when ``keep``."""
+    (lx, ly, lz), (hx, hy, hz) = bb
+    size = ((hx - lx) * mm_per_bu, (hy - ly) * mm_per_bu, (hz - lz) * mm_per_bu)
+    w, d = area[2] - area[0], area[3] - area[1]
+    over = max(size[0] - w, size[1] - d, size[2] - height, 0.0)
+    if keep:
+        cx, cy = (area[0] + area[2]) / 2, (area[1] + area[3]) / 2
+        x_lo, x_hi = lx * mm_per_bu + cx, hx * mm_per_bu + cx
+        y_lo, y_hi = ly * mm_per_bu + cy, hy * mm_per_bu + cy
+        over = max(over, area[0] - x_lo, x_hi - area[2], area[1] - y_lo, y_hi - area[3], -lz * mm_per_bu,
+                   hz * mm_per_bu - height)
+    return over <= 1e-6, size, max(over, 0.0)
+
+
+def _box_lines(lo, hi):
+    x0, y0, z0 = lo
+    x1, y1, z1 = hi
+    c = [(x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0), (x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)]
+    e = [(0, 1), (1, 2), (2, 3), (3, 0), (4, 5), (5, 6), (6, 7), (7, 4), (0, 4), (1, 5), (2, 6), (3, 7)]
+    return [c[i] for pair in e for i in pair]
+
+
+def _draw_volume():  # pragma: no cover - needs a GL context
+    ctx = bpy.context
+    s = getattr(ctx.scene, "bambu", None)
+    if s is None or not s.show_volume:
+        return
+    us = ctx.scene.unit_settings
+    mm_per_bu = 1.0 if (s.unit_mode == "MM" or us.system == "NONE") else us.scale_length * 1000.0
+    k = 1.0 / mm_per_bu
+    keep = s.placement == "KEEP"
+    a = s.bed_area
+    bb = selection_bbox_bu(ctx.selected_objects)
+    boxes = []
+    if keep or bb is None:
+        cx, cy = (a[0] + a[2]) / 2, (a[1] + a[3]) / 2
+        ox, oy = -cx, -cy  # plate coordinate -> world: shift so plate centre is the origin
+    else:
+        ox = oy = 0.0
+    fits = True
+    if bb:
+        fits, _size, _over = volume_check(bb, a, s.bed_height, mm_per_bu, keep)
+    if keep or bb is None:
+        lo = ((a[0] + ox) * k, (a[1] + oy) * k, 0.0)
+        hi = ((a[2] + ox) * k, (a[3] + oy) * k, s.bed_height * k)
+    else:  # centre mode: show a volume-sized box around the selection footprint
+        mx, my = (bb[0][0] + bb[1][0]) / 2, (bb[0][1] + bb[1][1]) / 2
+        w, d = (a[2] - a[0]) * k, (a[3] - a[1]) * k
+        lo = (mx - w / 2, my - d / 2, bb[0][2])
+        hi = (mx + w / 2, my + d / 2, bb[0][2] + s.bed_height * k)
+    boxes.append((_box_lines(lo, hi), (0.95, 0.75, 0.2, 0.9) if fits else (1.0, 0.25, 0.2, 0.95)))
+    if bb:
+        boxes.append((_box_lines(*bb), (0.2, 0.9, 0.4, 1.0) if fits else (1.0, 0.1, 0.1, 1.0)))
+    try:
+        sh = gpu.shader.from_builtin("POLYLINE_UNIFORM_COLOR")
+        poly = True
+    except Exception:
+        sh = gpu.shader.from_builtin("UNIFORM_COLOR")
+        poly = False
+    region = ctx.region
+    gpu.state.blend_set("ALPHA")
+    gpu.state.depth_test_set("NONE")
+    sh.bind()
+    for pts, col in boxes:
+        batch = batch_for_shader(sh, "LINES", {"pos": pts})
+        if poly:
+            sh.uniform_float("viewportSize", (region.width, region.height))
+            sh.uniform_float("lineWidth", 2.0)
+        else:
+            gpu.state.line_width_set(2.0)
+        sh.uniform_float("color", col)
+        batch.draw(sh)
+    gpu.state.blend_set("NONE")
+
+
+def register_handler():
+    if bpy is not None and _state["handle"] is None:
+        _state["handle"] = bpy.types.SpaceView3D.draw_handler_add(_draw, (), "WINDOW", "POST_VIEW")
+    if bpy is not None and _state.get("vol_handle") is None:
+        _state["vol_handle"] = bpy.types.SpaceView3D.draw_handler_add(_draw_volume, (), "WINDOW", "POST_VIEW")
+
+
 def _tag_redraw():
     if not bpy or not bpy.context.window_manager:
         return
@@ -510,13 +617,11 @@ def _draw():  # pragma: no cover - needs a GL context
     gpu.state.blend_set("NONE")
 
 
-def register_handler():
-    if bpy is not None and _state["handle"] is None:
-        _state["handle"] = bpy.types.SpaceView3D.draw_handler_add(_draw, (), "WINDOW", "POST_VIEW")
-
-
 def unregister_handler():
     if bpy is not None and _state["handle"] is not None:
         bpy.types.SpaceView3D.draw_handler_remove(_state["handle"], "WINDOW")
         _state["handle"] = None
+    if bpy is not None and _state.get("vol_handle") is not None:
+        bpy.types.SpaceView3D.draw_handler_remove(_state["vol_handle"], "WINDOW")
+        _state["vol_handle"] = None
     _state.update(tp=None, arrays=None, batch=None, shader=None)
