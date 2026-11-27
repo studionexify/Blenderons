@@ -553,6 +553,9 @@ def prepare_for_cli(bundle, machine_name, process_name, filament_name):
     m, p, f = (dict(bundle[k]) for k in KINDS)
     for d in (m, p, f):
         d.pop("inherits", None)
+        # "system" presets may be re-read from Bambu Studio's own bundle by name, which would
+        # bring back the original compatibility lists. Mark ours as user presets.
+        d["from"] = "User"
     m["type"], p["type"], f["type"] = "machine", "process", "filament"
     m["name"], p["name"], f["name"] = machine_name, process_name, filament_name
     m["printer_settings_id"] = machine_name

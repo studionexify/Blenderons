@@ -292,6 +292,11 @@ class BAMBU_OT_slice_selected(Operator):
             job.log_fh = None
             if rc != 0 or not os.path.exists(job.out_3mf):
                 msg = " | ".join(tail(job.log_path, 1500).strip().splitlines()[-3:])
+                try:  # Bambu Studio writes the real reason to result.json
+                    with open(os.path.join(job.work_dir, "result.json"), encoding="utf-8") as fh:
+                        msg = json.load(fh).get("error_string") or msg
+                except (OSError, ValueError):
+                    pass
                 self.report({"ERROR"}, "Bambu Studio failed (exit %s): %s  [log: %s]" % (rc, msg, job.log_path))
                 self._status(context, "Slicing failed")
                 return self._finish(context, {"CANCELLED"}, keep_dir=True)
