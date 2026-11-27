@@ -222,10 +222,10 @@ def _build_settings_class():
             name="Scene Units",
             description="How Blender units map to millimetres in the exported STL",
             items=[
-                ("AUTO", "Follow Scene Units", "1 BU = Unit Scale metres, i.e. a 1.0 scale scene is metres → ×1000"),
                 ("MM", "1 BU = 1 mm", "Export coordinates unchanged (global_scale = 1.0)"),
+                ("AUTO", "Follow Scene Units", "1 BU = Unit Scale metres, i.e. a 1.0 scale scene is metres → ×1000"),
             ],
-            default="AUTO",
+            default="MM",
         ),
         "initialized": BoolProperty(default=False, description="Preset values have been loaded once"),
         "busy": BoolProperty(default=False),
