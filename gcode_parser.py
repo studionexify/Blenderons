@@ -36,6 +36,7 @@ FEATURES = [
 ]
 FEATURE_ID = {name: i for i, (name, _c) in enumerate(FEATURES)}
 CUSTOM, OTHER = FEATURE_ID["Custom"], FEATURE_ID["Other"]
+_NON_MODEL = {CUSTOM, OTHER, FEATURE_ID["Prime tower"], FEATURE_ID["Skirt / Brim"]}
 
 _ALIASES = {
     # Bambu Studio / Orca ("; FEATURE: ...")
@@ -84,6 +85,7 @@ class ToolPath:
         self.layer_z = []
         self.n_layers = 0
         self.bbox = None  # extrusion bbox (min_x, min_y, min_z, max_x, max_y, max_z)
+        self.model_bbox = None  # same, but model features only (no purge line / prime tower / skirt)
         self.meta = {}
         self.feature_counts = [0] * len(FEATURES)
 
@@ -125,6 +127,8 @@ def parse_gcode(source, progress=None, arc_tolerance=0.05):
     feat = CUSTOM
     bmin = [math.inf] * 3
     bmax = [-math.inf] * 3
+    mmin = [math.inf] * 3
+    mmax = [-math.inf] * 3
     max_layer = 0
     read = 0
 
@@ -139,16 +143,18 @@ def parse_gcode(source, progress=None, arc_tolerance=0.05):
             counts[feat] += 1
             if cl not in layer_z:
                 layer_z[cl] = z1
-            for i, v in enumerate((x0, y0, z0)):
-                if v < bmin[i]:
-                    bmin[i] = v
-                if v > bmax[i]:
-                    bmax[i] = v
-            for i, v in enumerate((x1, y1, z1)):
-                if v < bmin[i]:
-                    bmin[i] = v
-                if v > bmax[i]:
-                    bmax[i] = v
+            model = feat not in _NON_MODEL
+            for pt in ((x0, y0, z0), (x1, y1, z1)):
+                for i, v in enumerate(pt):
+                    if v < bmin[i]:
+                        bmin[i] = v
+                    if v > bmax[i]:
+                        bmax[i] = v
+                    if model:
+                        if v < mmin[i]:
+                            mmin[i] = v
+                        if v > mmax[i]:
+                            mmax[i] = v
 
     try:
         for lineno, raw in enumerate(lines):
@@ -311,6 +317,8 @@ def parse_gcode(source, progress=None, arc_tolerance=0.05):
     tp.layer_z = [layer_z.get(i, 0.0) for i in range(tp.n_layers)]
     if bmin[0] != math.inf:
         tp.bbox = tuple(bmin) + tuple(bmax)
+    if mmin[0] != math.inf:
+        tp.model_bbox = tuple(mmin) + tuple(mmax)
     if progress:
         progress(1.0)
     return tp
@@ -370,11 +378,12 @@ def compute_alignment(tp, bbox_bu, mm_to_bu):
 
     The slicer places the model on the plate, so XY centre and min-Z are matched.
     """
-    if not tp.bbox or not bbox_bu:
+    bb = tp.model_bbox or tp.bbox
+    if not bb or not bbox_bu:
         return (0.0, 0.0, 0.0)
-    gx = (tp.bbox[0] + tp.bbox[3]) * 0.5 * mm_to_bu
-    gy = (tp.bbox[1] + tp.bbox[4]) * 0.5 * mm_to_bu
-    gz = tp.bbox[2] * mm_to_bu
+    gx = (bb[0] + bb[3]) * 0.5 * mm_to_bu
+    gy = (bb[1] + bb[4]) * 0.5 * mm_to_bu
+    gz = bb[2] * mm_to_bu
     (bx0, by0, bz0), (bx1, by1, _bz1) = bbox_bu
     return ((bx0 + bx1) * 0.5 - gx, (by0 + by1) * 0.5 - gy, bz0 - gz)
 

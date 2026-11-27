@@ -1,5 +1,7 @@
 """Blender property groups mirroring Bambu Studio's slicing settings."""
 
+import zlib
+
 import bpy
 from bpy.props import BoolProperty, EnumProperty, FloatProperty, IntProperty, StringProperty
 
@@ -12,8 +14,13 @@ from . import gcode_parser, profiles
 _db = {"db": None, "root": None}
 # Item lists must stay referenced from Python, otherwise Blender reads freed strings.
 _ITEMS = {"model": [], "nozzle": [], "material": [], "filament": [], "process": []}
-_NONE_ITEM = [("NONE", "(none)", "")]
+_NONE_ITEM = [("NONE", "(none)", "", "NONE", 0)]
 _guard = [False]
+_failed = set()  # setting keys whose preset value could not be shown in the UI
+
+
+def failed_keys():
+    return set(_failed)
 
 
 def get_prefs(context=None):
@@ -40,17 +47,16 @@ def _enum_cb(name):
 
 
 def _mk(values, labels=None):
-    return [(v, (labels or {}).get(v, v), "") for v in values]
+    # Explicit, name-derived numbers keep the stored enum value stable when the list changes.
+    return [(v, (labels or {}).get(v, v), "", "NONE", (zlib.crc32(v.encode()) & 0x7FFFFFFF) or 1) for v in values]
 
 
 def _set_enum(settings, prop, items, preferred=None):
-    """Select ``preferred`` if present, else keep current, else the first item."""
+    """Keep the current value if still valid, else ``preferred``, else the first item."""
     ids = [i[0] for i in items]
-    cur = getattr(settings, prop)
-    if preferred in ids:
-        setattr(settings, prop, preferred)
-    elif cur not in ids and ids:
-        setattr(settings, prop, ids[0])
+    if not ids or getattr(settings, prop) in ids:
+        return
+    setattr(settings, prop, preferred if preferred in ids else ids[0])
 
 
 class _Guard:
@@ -90,8 +96,8 @@ def refresh_materials(s):
     db = get_db()
     machine = machine_name(s)
     mats = db.materials_for(machine) if db and machine else []
-    _ITEMS["material"] = [("ALL", "All", "")] + _mk(mats)
-    _set_enum(s, "material", _ITEMS["material"], s.material if s.material in ["ALL"] + mats else "ALL")
+    _ITEMS["material"] = [("ALL", "All", "", "NONE", 1)] + _mk(mats)
+    _set_enum(s, "material", _ITEMS["material"], "ALL")
 
 
 def refresh_filaments_processes(s):
@@ -114,25 +120,32 @@ def load_presets(s):
     if not db or not machine or s.process == "NONE" or s.filament == "NONE":
         return False
     bundle = db.bundle(machine, s.process, s.filament)
+    _failed.clear()
     with _Guard():
         for spec in profiles.SETTINGS:
             try:
                 setattr(s, spec["key"], profiles.read_spec(bundle, spec))
             except (TypeError, ValueError, AttributeError):
-                pass
+                _failed.add(spec["key"])  # e.g. enum value unknown to this add-on version
+    s.initialized = True
     return True
 
 
 def reload_profiles(scene, force=True):
-    """Re-scan profiles and repopulate every dropdown (call from a normal context)."""
+    """Re-scan profiles and repopulate the dropdowns (call from a normal context).
+
+    Manual edits are kept unless the selected presets changed or nothing was loaded yet.
+    """
     s = scene.bambu
     get_db(force=force)
+    before = (s.model, s.nozzle, s.filament, s.process)
     with _Guard():
         refresh_models(s)
         refresh_nozzles(s)
         refresh_materials(s)
         refresh_filaments_processes(s)
-    load_presets(s)
+    if not s.initialized or before != (s.model, s.nozzle, s.filament, s.process):
+        load_presets(s)
 
 
 def _on_model(self, context):
@@ -214,6 +227,7 @@ def _build_settings_class():
             ],
             default="AUTO",
         ),
+        "initialized": BoolProperty(default=False, description="Preset values have been loaded once"),
         "busy": BoolProperty(default=False),
         "status": StringProperty(default=""),
         "gcode_path": StringProperty(default="", subtype="FILE_PATH"),
@@ -231,6 +245,8 @@ BambuSettings = _build_settings_class()
 # ---------------------------------------------------------------------------
 
 def _rebuild(self, context):
+    if gcode_parser._suspend[0]:
+        return
     n = gcode_parser.toolpath().n_layers if gcode_parser.has_toolpath() else 0
     if n and (self.layer_max > n - 1 or self.layer_min > self.layer_max):
         with gcode_parser.suspend_rebuild():

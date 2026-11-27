@@ -132,6 +132,8 @@ GCODE = """\
 M83
 G90
 G1 X0 Y0 Z0.2 F3000
+G1 X0 Y-3 E5
+G1 X0 Y0 F9000
 ; CHANGE_LAYER
 ; Z_HEIGHT: 0.2
 ; FEATURE: Outer wall
@@ -160,7 +162,7 @@ def test_gcode():
     feats = [gp.FEATURES[f][0] for f, k in zip(tp.feat, kinds) if k]
     assert tp.n_layers == 2, tp.n_layers
     assert kinds.count(0) >= 3          # initial move, retract-less travel, z move
-    assert feats[:2] == ["Outer wall", "Outer wall"]
+    assert feats[0] == "Custom" and feats[1:3] == ["Outer wall", "Outer wall"]
     assert "Sparse infill" in feats and feats[-2:] == ["Top surface", "Top surface"], feats
     n_arc = feats.count("Sparse infill") - 1
     assert n_arc >= 3, n_arc            # half circle linearised into several segments
@@ -172,6 +174,9 @@ def test_gcode():
     assert abs(((mid[0] - 15) ** 2 + (mid[1] - 20) ** 2) ** 0.5 - 5) < 1e-3
     assert tp.meta.get("total layer number") == "2"
     assert tp.bbox[3] == 20.0 and tp.bbox[2] == 0.2
+    assert tp.bbox[1] == -3.0 and tp.model_bbox[1] == 0.0      # purge line ignored for alignment
+    off = gp.compute_alignment(tp, ((0, 0, 0), (20, 20, 1)), 1.0)
+    assert abs(off[1] - (10 - 12.5)) < 1e-6 and abs(off[2] - (0 - 0.2)) < 1e-6, off
     # relative XYZ (G91) with relative E produced an extrusion from X0 -> X5
     assert tp.pts[-6] == 0.0 and tp.pts[-3] == 5.0 and tp.kind[-1] == 1
     # Prusa/Cura style markers
@@ -226,7 +231,16 @@ def test_blender_modules_import():
         sys.modules["bambu_slicer." + name] = mod
         setattr(pkg, name, mod)
         spec.loader.exec_module(mod)
-    ann = sys.modules["bambu_slicer.properties"].BambuSettings.__annotations__
+    pr = sys.modules["bambu_slicer.properties"]
+    items = pr._mk(["a", "b"])
+    assert all(len(i) == 5 for i in items) and items[0][4] != items[1][4]
+    st = types.SimpleNamespace(p="b")
+    pr._set_enum(st, "p", items, "a"); assert st.p == "b"          # valid current value is kept
+    st.p = ""; pr._set_enum(st, "p", items, "a"); assert st.p == "a"  # invalid -> preferred
+    st.p = "zz"; pr._set_enum(st, "p", items, None); assert st.p == "a"  # no preferred -> first
+    b = {"process": {"layer_height": "0.2"}}
+    assert profiles.apply_overrides(b, {"layer_height": 0.3}, skip={"layer_height"}) == {}
+    ann = pr.BambuSettings.__annotations__
     assert all(s["key"] in ann for s in profiles.SETTINGS) and "model" in ann
     ui = sys.modules["bambu_slicer.ui"]
     assert len(ui.classes) == 1 + len(profiles.GROUPS) + 1

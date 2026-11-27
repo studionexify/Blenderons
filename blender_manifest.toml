@@ -3,7 +3,7 @@ schema_version = "1.0.0"
 id = "bambu_slicer"
 version = "0.1.0"
 name = "Bambu Slicer"
-tagline = "Slice selected meshes with the Bambu Studio CLI and preview the G-code in the viewport"
+tagline = "Slice meshes with Bambu Studio and preview G-code"
 maintainer = "Studio Nexify <connect@studionexify.com>"
 type = "add-on"
 
@@ -16,7 +16,7 @@ blender_version_min = "4.2.0"
 license = ["SPDX:GPL-3.0-or-later"]
 
 [permissions]
-files = "Read Bambu Studio profiles, write temporary slicing files and run the Bambu Studio executable"
+files = "Read slicer profiles and write temporary slice files"
 
 [build]
 paths_exclude_pattern = [

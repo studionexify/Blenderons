@@ -224,7 +224,7 @@ class BAMBU_OT_slice_selected(Operator):
         # Presets -> user overrides -> standalone CLI files.
         bundle = db.bundle(machine, s.process, s.filament)
         values = {spec["key"]: getattr(s, spec["key"]) for spec in profiles.SETTINGS}
-        overrides = profiles.apply_overrides(bundle, values)
+        overrides = profiles.apply_overrides(bundle, values, skip=properties.failed_keys())
         cli = profiles.prepare_for_cli(bundle, machine, s.process, s.filament)
 
         # Geometry (mm), centred on the plate, resting on Z = 0.

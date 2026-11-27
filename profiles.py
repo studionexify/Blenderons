@@ -528,7 +528,7 @@ def _same(a, b, kind):
     return a == b
 
 
-def apply_overrides(bundle, values):
+def apply_overrides(bundle, values, skip=()):
     """Write every UI value that differs from the preset into ``bundle``.
 
     Unchanged values are left byte-for-byte as in the preset.  Returns a
@@ -537,7 +537,7 @@ def apply_overrides(bundle, values):
     changed = {}
     for spec in SETTINGS:
         key = spec["key"]
-        if key not in values:
+        if key not in values or key in skip:
             continue
         if spec.get("virtual") == "arachne":
             continue  # wall_generator carries the information
