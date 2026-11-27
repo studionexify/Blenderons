@@ -554,19 +554,20 @@ def prepare_for_cli(bundle, machine_name, process_name, filament_name):
     m, p, f = (dict(bundle[k]) for k in KINDS)
     for d in (m, p, f):
         d.pop("inherits", None)
-        # "system" presets may be re-read from Bambu Studio's own bundle by name, which would
-        # bring back the original compatibility lists. Mark ours as user presets.
-        d["from"] = "User"
+        # Bambu Studio's CLI (BambuStudio.cpp) takes a machine's "system name" from its own name when
+        # from == "system", otherwise from "inherits" (which we flattened away).
+        d["from"] = "system"
     m["type"], p["type"], f["type"] = "machine", "process", "filament"
     m["name"], p["name"], f["name"] = machine_name, process_name, filament_name
     m["printer_settings_id"] = machine_name
     p["print_settings_id"] = process_name
     f["filament_settings_id"] = [filament_name]
     # The CLI rejects presets whose compatibility list does not name the machine.
-    # Bambu Studio's own project files carry no compatibility keys at all, so drop them.
+    # The CLI requires process.compatible_printers to CONTAIN the machine's system name (an empty list fails
+    # with "printer is not compatible with the process preset", return code -17).
     for d in (p, f):
-        d.pop("compatible_printers", None)
-        d.pop("compatible_printers_condition", None)
+        d["compatible_printers"] = [machine_name]
+        d["compatible_printers_condition"] = ""
     return {"machine": m, "process": p, "filament": f}
 
 

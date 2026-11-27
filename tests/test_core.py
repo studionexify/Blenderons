@@ -112,7 +112,7 @@ def test_profiles():
         assert b["filament"]["textured_plate_temp"] == ["60"]
         assert b["process"]["wall_loops"] == "4"
         cli = profiles.prepare_for_cli(b, m, proc[0], "Bambu PLA Basic @BBL A1")
-        assert cli["process"]["from"] == "User" and "compatible_printers" not in cli["process"] and "inherits" not in cli["machine"]
+        assert cli["process"]["from"] == "system" and cli["process"]["compatible_printers"] == [m] and cli["machine"]["from"] == "system" and "inherits" not in cli["machine"]
         json.dumps(cli)
 
         # cycle + dangling parent tolerated
