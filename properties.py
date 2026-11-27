@@ -17,6 +17,13 @@ _db = {"db": None, "root": None}
 _ITEMS = {"model": [], "nozzle": [], "material": [], "filament": [], "process": []}
 _NONE_ITEM = [("NONE", "(none)", "", "NONE", 0)]
 _guard = [False]
+_KEEP = []  # old item lists stay referenced: Blender may still point at their strings (blank dropdown otherwise)
+
+
+def _set_items(name, items):
+    _KEEP.append(_ITEMS[name])
+    del _KEEP[:-500]
+    _ITEMS[name] = items
 _failed = set()  # setting keys whose preset value could not be shown in the UI
 
 
@@ -77,14 +84,14 @@ class _Guard:
 
 def refresh_models(s):
     db = get_db()
-    _ITEMS["model"] = _mk(db.machine_models()) if db else []
+    _set_items("model", _mk(db.machine_models()) if db else [])
     _set_enum(s, "model", _ITEMS["model"], "Bambu Lab A1" if "Bambu Lab A1" in [i[0] for i in _ITEMS["model"]] else None)
 
 
 def refresh_nozzles(s):
     db = get_db()
     nozzles = db.nozzles_for_model(s.model) if db and s.model != "NONE" else []
-    _ITEMS["nozzle"] = _mk(nozzles, {n: "%s mm" % n for n in nozzles})
+    _set_items("nozzle", _mk(nozzles, {n: "%s mm" % n for n in nozzles}))
     _set_enum(s, "nozzle", _ITEMS["nozzle"], "0.4")
 
 
@@ -99,7 +106,7 @@ def refresh_materials(s):
     db = get_db()
     machine = machine_name(s)
     mats = db.materials_for(machine) if db and machine else []
-    _ITEMS["material"] = [("ALL", "All", "", "NONE", 1)] + _mk(mats)
+    _set_items("material", [("ALL", "All", "", "NONE", 1)] + _mk(mats))
     _set_enum(s, "material", _ITEMS["material"], "ALL")
 
 
@@ -108,8 +115,8 @@ def refresh_filaments_processes(s):
     machine = machine_name(s)
     fil = db.filaments_for(machine, s.material) if db and machine else []
     proc = db.processes_for(machine) if db and machine else []
-    _ITEMS["filament"] = _mk(fil)
-    _ITEMS["process"] = _mk(proc)
+    _set_items("filament", _mk(fil))
+    _set_items("process", _mk(proc))
     pref_f = next((n for n in fil if "Bambu PLA Basic" in n), None) or next((n for n in fil if "PLA" in n), None)
     pref_p = next((n for n in proc if n.startswith("0.20mm Standard")), None)
     _set_enum(s, "filament", _ITEMS["filament"], pref_f)
@@ -154,6 +161,19 @@ def reload_profiles(scene, force=True):
         load_presets(s)
 
 
+def _safe(fn):
+    def wrapper(self, context):
+        try:
+            fn(self, context)
+        except Exception as exc:  # noqa: BLE001
+            import traceback
+
+            traceback.print_exc()
+            self.status = "Preset error: %s" % exc
+    return wrapper
+
+
+@_safe
 def _on_model(self, context):
     if _guard[0]:
         return
@@ -164,6 +184,7 @@ def _on_model(self, context):
     load_presets(self)
 
 
+@_safe
 def _on_nozzle(self, context):
     if _guard[0]:
         return
@@ -173,6 +194,7 @@ def _on_nozzle(self, context):
     load_presets(self)
 
 
+@_safe
 def _on_material(self, context):
     if _guard[0]:
         return
@@ -181,6 +203,7 @@ def _on_material(self, context):
     load_presets(self)
 
 
+@_safe
 def _on_preset(self, context):
     if not _guard[0]:
         load_presets(self)
