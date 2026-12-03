@@ -36,7 +36,20 @@ VIEWS = {  # azimuth from the front (-Y) towards +X, elevation, distance factor
     "detail": (32, 22, 0.3),
 }
 ASPECTS = {"1:1": 1.0, "4:3": 4 / 3, "4:5": 0.8, "16:9": 16 / 9}
-QUALITY = {"DRAFT": (64, 0.03), "FINAL": (256, 0.012)}
+# (max samples, adaptive noise threshold): OIDN cleans the rest, adaptive sampling stops converged pixels early
+QUALITY = {
+    "DRAFT": ("Draft", "Quick check of framing and colour", 16, 0.1),
+    "WEB": ("Web", "Clean images for model sites and shops", 64, 0.04),
+    "FINAL": ("Final", "Cleanest result, slowest", 160, 0.02),
+}
+SIZES = {  # long edge in pixels
+    "XS": ("Tiny 640 px", "Thumbnails, quick tests", 640),
+    "S": ("Small 1080 px", "Social posts, Patreon post images", 1080),
+    "M": ("Web 1600 px", "MakerWorld, Printables, Thangs, Cult3D, Patreon", 1600),
+    "L": ("Etsy 2700 px", "2000 px on the short side at 4:3, for Etsy zoom", 2700),
+    "XL": ("Huge 4000 px", "Banners, print, heavy cropping", 4000),
+    "CUSTOM": ("Custom", "Use the Long Edge value", 0),
+}
 
 
 class Defaults:
@@ -45,8 +58,9 @@ class Defaults:
     line_width = 0.42
     line_strength = 1.0
     finish = "MATTE"
-    quality = "FINAL"
-    long_edge = 2000
+    quality = "WEB"
+    size = "M"
+    long_edge = 1600
     aspect = "4:3"
     lens = 70.0
     backdrop = (0.74, 0.74, 0.73)
@@ -206,7 +220,7 @@ def print_material(color, settings, scene, name=None):
         bsdf = N.new("ShaderNodeBsdfPrincipled", name="PR BSDF")
         grp = N.new("ShaderNodeGroup", name="PR Lines")
         grp.node_tree = print_lines_group()
-        bevel = N.new("ShaderNodeBevel", name="PR Bevel", samples=8)
+        bevel = N.new("ShaderNodeBevel", name="PR Bevel")
         bump = N.new("ShaderNodeBump", name="PR Bump")
         N.feed(bump.inputs["Height"], grp.outputs["Height"])
         N.feed(bump.inputs["Normal"], bevel.outputs["Normal"])
@@ -237,6 +251,8 @@ def sync_material(m, settings, scene):
     grp.inputs["Line Width"].default_value = settings.line_width
     grp.inputs["Strength"].default_value = settings.line_strength
     nt.nodes["PR Bevel"].inputs["Radius"].default_value = 0.3 * mm  # printed edges are never razor sharp
+    nt.nodes["PR Bevel"].samples = 4  # 0.3 mm round-over: 4 rays are indistinguishable from 8
+    bsdf.subsurface_method = "BURLEY"  # the faint plastic glow, far cheaper than random walk on CPU
     nt.nodes["PR Bump"].inputs["Distance"].default_value = settings.layer_height * 0.9 * mm
 
 
@@ -415,12 +431,18 @@ def build_studio(settings, scene):
 def setup_render(settings, scene):
     r, cy = scene.render, scene.cycles
     r.engine = "CYCLES"
-    samples, noise = QUALITY[settings.quality]
+    _, _, samples, noise = QUALITY[settings.quality]
     cy.samples, cy.adaptive_threshold, cy.use_adaptive_sampling = samples, noise, True
     cy.use_denoising, cy.denoiser = True, "OPENIMAGEDENOISE"
-    cy.max_bounces, cy.diffuse_bounces, cy.glossy_bounces, cy.transmission_bounces = 8, 3, 4, 6
+    cy.denoising_input_passes, cy.denoising_prefilter = "RGB_ALBEDO_NORMAL", "ACCURATE"
+    # opaque plastic in a white studio: light settles after two bounces, more only costs time
+    cy.max_bounces, cy.diffuse_bounces, cy.glossy_bounces = 4, 2, 2
+    cy.transmission_bounces, cy.transparent_max_bounces, cy.volume_bounces = 2, 2, 0
     cy.caustics_reflective = cy.caustics_refractive = False
     cy.blur_glossy = 1.0
+    cy.sample_clamp_indirect = 5.0  # kills fireflies that would otherwise need many more samples
+    cy.use_light_tree = False  # three area lights: the tree costs more than it saves
+    r.use_persistent_data = True  # keep the scene loaded between views instead of rebuilding it
     cy.tile_size = 1024  # bounded memory on 8 GB machines
     cy.device = _pick_device()
     try:
@@ -429,12 +451,16 @@ def setup_render(settings, scene):
         scene.view_settings.view_transform = "AgX"
     scene.view_settings.look = "None"
     scene.view_settings.exposure = 0.0
-    a = ASPECTS[settings.aspect]
-    r.resolution_x, r.resolution_y = (settings.long_edge, round(settings.long_edge / a)) if a >= 1 else (round(settings.long_edge * a), settings.long_edge)
+    a, edge = ASPECTS[settings.aspect], long_edge(settings)
+    r.resolution_x, r.resolution_y = (edge, round(edge / a)) if a >= 1 else (round(edge * a), edge)
     r.resolution_percentage = 100
     r.film_transparent = False
     r.image_settings.file_format = "PNG"
     r.image_settings.color_depth = "8"
+
+
+def long_edge(settings):
+    return SIZES[settings.size][2] or settings.long_edge
 
 
 def _pick_device():
@@ -493,7 +519,22 @@ def aim_camera(cam, settings, scene, view):
     # mm per pixel per unit of view distance, for the layer-line fade
     res = max(scene.render.resolution_x, scene.render.resolution_y)
     scene["pr_px_mm"] = (36.0 / settings.lens) / res / bu_per_mm(scene)
+    # the 0.3 mm edge round-over costs ~20 % render time: trace it only where it spans 2+ pixels
+    _use_bevel(0.3 / (scene["pr_px_mm"] * dist) >= 2.0)
     return dist
+
+
+def _use_bevel(on):
+    for m in bpy.data.materials:
+        nt = m.node_tree if m.get("pr_color") is not None else None
+        if not (nt and nt.nodes.get("PR Bevel")):
+            continue
+        bevel, bump = nt.nodes["PR Bevel"], nt.nodes["PR Bump"]
+        if on and not bump.inputs["Normal"].is_linked:
+            nt.links.new(bevel.outputs["Normal"], bump.inputs["Normal"])
+        elif not on:
+            for l in list(bump.inputs["Normal"].links):
+                nt.links.remove(l)
 
 
 def selected_views(settings):
@@ -561,8 +602,9 @@ class PrintRenderSettings(PropertyGroup):
     line_width: FloatProperty(name="Line Width", default=0.42, min=0.1, max=1.5, description="Top-surface line width, mm", update=_sync)
     line_strength: FloatProperty(name="Line Depth", default=1.0, min=0.0, max=3.0, description="How deep layer lines read (0 = smooth)", update=_sync)
     finish: EnumProperty(name="Finish", items=[("MATTE", "PLA Matte", ""), ("SATIN", "PLA Satin", ""), ("SILK", "PLA Silk", ""), ("PETG", "PETG", "")], update=_sync)
-    quality: EnumProperty(name="Quality", items=[("DRAFT", "Draft", "64 samples, quick check"), ("FINAL", "Final", "256 samples, denoised")], default="FINAL")
-    long_edge: IntProperty(name="Long Edge", default=2000, min=256, max=8192, subtype="PIXEL")
+    quality: EnumProperty(name="Quality", items=[(k, n, d) for k, (n, d, _, _) in QUALITY.items()], default="WEB")
+    size: EnumProperty(name="Size", items=[(k, n, d) for k, (n, d, _) in SIZES.items()], default="M")
+    long_edge: IntProperty(name="Long Edge", default=1600, min=256, max=8192, subtype="PIXEL")
     aspect: EnumProperty(name="Aspect", items=[(k, k, "") for k in ASPECTS], default="4:3")
     lens: FloatProperty(name="Lens", default=70.0, min=24.0, max=200.0, subtype="DISTANCE_CAMERA")
     backdrop: FloatVectorProperty(name="Backdrop", subtype="COLOR", default=(0.74, 0.74, 0.73), min=0, max=1)
@@ -672,7 +714,9 @@ class PRINTRENDER_PT_main(Panel):
         col.prop(s, "backdrop")
         col.prop(s, "lens")
         col.prop(s, "aspect")
-        col.prop(s, "long_edge")
+        col.prop(s, "size")
+        if s.size == "CUSTOM":
+            col.prop(s, "long_edge")
         col.prop(s, "quality")
         col.prop(s, "output_dir")
         box = L.box()

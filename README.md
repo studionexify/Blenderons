@@ -24,7 +24,7 @@ Product renders of 3D-printed parts in Cycles: grey studio sweep, soft overhead 
 
 Layer lines are a shader on the object's local Z (the 3MF build direction): beads on walls, 45° lines on top
 faces, smooth bottoms. They fade out once a layer is smaller than about a pixel, so zoomed-out shots stay clean and
-close-ups show every line. Raise **Long Edge** to see them in wider shots.
+close-ups show every line. Pick a bigger **Size** to see them in wider shots.
 
 Headless, a whole folder at once:
 
@@ -34,4 +34,4 @@ blender -b -P tools/print_render_cli.py -- part.3mf other.3mf --out renders --qu
 
 Speed: Cycles uses a GPU when it has one (OptiX, CUDA, HIP, Metal, oneAPI) and the CPU otherwise. Intel UHD
 graphics are not supported by Cycles, so those laptops render on the CPU: use **Draft** to check a scene, then
-**Final** for delivery (minutes per view at 2000 px).
+**Web** for marketplace images (the default: 1600 px). **Final** is cleaner but slower.
