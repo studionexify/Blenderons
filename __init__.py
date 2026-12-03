@@ -1,9 +1,9 @@
-"""Bambu Slicer – slice with the Bambu Studio CLI and preview G-code in Blender."""
+"""Bambu Slicer – slice with the Bambu Studio CLI, preview G-code and render prints in Blender."""
 
 if "bpy" in locals():  # support "Reload Scripts"
     import importlib
 
-    for _m in ("profiles", "gcode_parser", "properties", "slicer", "ui"):
+    for _m in ("profiles", "gcode_parser", "properties", "slicer", "ui", "threemf", "printrender"):
         if _m in locals():
             importlib.reload(locals()[_m])
 
@@ -11,7 +11,7 @@ import bpy
 from bpy.props import BoolProperty, StringProperty
 from bpy.types import AddonPreferences, Operator
 
-from . import gcode_parser, profiles, properties, slicer, ui
+from . import gcode_parser, printrender, profiles, properties, slicer, threemf, ui
 
 
 def _paths_changed(self, context):
@@ -88,11 +88,13 @@ def register():
     properties.register()
     slicer.register()
     ui.register()
+    printrender.register()
     gcode_parser.register_handler()
 
 
 def unregister():
     gcode_parser.unregister_handler()
+    printrender.unregister()
     ui.unregister()
     slicer.unregister()
     properties.unregister()

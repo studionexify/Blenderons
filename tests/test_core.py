@@ -14,6 +14,7 @@ def load(name):
 
 profiles = load("profiles")
 gp = load("gcode_parser")
+tm = load("threemf")
 
 
 def write(base, kind, fname, data):
@@ -278,6 +279,34 @@ def test_blender_modules_import():
         assert args[:3] == ["bs", "--slice", "0"] and args[-1] == "m.stl" and "--arrange" in args
 
 
+def test_threemf():
+    # Bambu / Modeller project layout: every object file uses object id 1, colours per triangle
+    core = 'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06"'
+    tet = '<vertices><vertex x="0" y="0" z="0"/><vertex x="10" y="0" z="0"/><vertex x="0" y="10" z="0"/><vertex x="0" y="0" z="10"/></vertices>'
+    sub = lambda tris: '<model %s><resources><basematerials id="1"><base displaycolor="#FF0000FF"/><base displaycolor="#00FF00FF"/></basematerials><object id="1" type="model" pid="1" pindex="0"><mesh>%s<triangles>%s</triangles></mesh></object></resources><build/></model>' % (core, tet, tris)
+    a = sub('<triangle v1="0" v2="2" v3="1"/><triangle v1="0" v2="1" v3="3" pid="1" p1="1"/><triangle v1="1" v2="2" v3="3" paint_color="8"/><triangle v1="0" v2="3" v3="2"/>')
+    b = sub('<triangle v1="0" v2="2" v3="1"/><triangle v1="0" v2="1" v3="3"/><triangle v1="1" v2="2" v3="3"/><triangle v1="0" v2="3" v3="2"/>')
+    root = '<model %s><resources><object id="1" name="A"><components><component p:path="/3D/Objects/object_1.model" objectid="1"/></components></object><object id="2" name="B"><components><component p:path="/3D/Objects/object_2.model" objectid="1" transform="1 0 0 0 1 0 0 0 1 100 0 0"/></components></object></resources><build><item objectid="1" transform="1 0 0 0 1 0 0 0 1 0 0 5"/><item objectid="2"/></build></model>' % core
+    with tempfile.TemporaryDirectory() as tmp:
+        f = os.path.join(tmp, "m.3mf")
+        with zipfile.ZipFile(f, "w") as z:
+            z.writestr("_rels/.rels", '<Relationships><Relationship Target="/3D/3dmodel.model" Id="r" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>')
+            z.writestr("3D/3dmodel.model", root)
+            z.writestr("3D/Objects/object_1.model", a)
+            z.writestr("3D/Objects/object_2.model", b)
+        r = tm.read_3mf(f)
+    A, B = r["objects"]
+    assert (A["name"], B["name"]) == ("A", "B") and len(A["soup"]) == len(B["soup"]) == 36
+    assert r["colors"][:2] == ["#FF0000", "#00FF00"]
+    assert A["slots"] == [1, 2, 2, 1]                 # pindex default, p1, paint state 2 = second filament
+    assert A["filament"] is None and B["slots"] is None and B["filament"] == 0
+    assert min(A["soup"][2::3]) == 5 and min(B["soup"][0::3]) == 100  # build-item and component transforms
+    assert tm.paint_state("4") == 1 and tm.paint_state("8") == 2 and tm.paint_state("0C") == 3
+    leaves = []
+    tm.paint_split("841", (0, 0, 0), (2, 0, 0), (0, 2, 0), leaves)  # one split: two halves, states 2 and 1
+    assert sorted(l[3] for l in leaves) == [1, 2]
+
+
 if __name__ == "__main__":
-    for fn in (test_profiles, test_gcode, test_preview_arrays, test_volume_and_custom_profiles, test_blender_modules_import):
+    for fn in (test_profiles, test_gcode, test_preview_arrays, test_volume_and_custom_profiles, test_blender_modules_import, test_threemf):
         fn(); print("ok", fn.__name__)

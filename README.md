@@ -9,3 +9,29 @@ Slices the selected mesh with the Bambu Studio CLI and previews the G-code toolp
 - Tests (no Blender required): `python3 tests/test_core.py`
 
 Status: unit-tested outside Blender only; not yet run against a real Bambu Studio CLI.
+
+## Print Render (N-panel → **Print Render**)
+
+Product renders of 3D-printed parts in Cycles: grey studio sweep, soft overhead + front light, true filament colours
+(Khronos PBR Neutral view transform) and real layer lines.
+
+1. **Import 3MF (coloured)** (also *File → Import*): Modeller, NexSpiro, Bambu Studio, Orca and PrusaSlicer files,
+   painted colours included. One material per filament colour. For other meshes (STL, OBJ…), select them and
+   press **Make Selected Printed** (keeps their colours).
+2. Set **Finish** (PLA matte / satin / silk, PETG), **Layer** and **Line** width to match the print.
+3. **Build Studio** to preview, or go straight to **Render Views**: hero 3/4, front, side, top, back 3/4 and a
+   close-up, each auto-framed, saved as PNG next to the .blend (`//renders/`) plus a contact sheet.
+
+Layer lines are a shader on the object's local Z (the 3MF build direction): beads on walls, 45° lines on top
+faces, smooth bottoms. They fade out once a layer is smaller than about a pixel, so zoomed-out shots stay clean and
+close-ups show every line. Raise **Long Edge** to see them in wider shots.
+
+Headless, a whole folder at once:
+
+```
+blender -b -P tools/print_render_cli.py -- part.3mf other.3mf --out renders --quality final --views hero,front,side,top,detail
+```
+
+Speed: Cycles uses a GPU when it has one (OptiX, CUDA, HIP, Metal, oneAPI) and the CPU otherwise. Intel UHD
+graphics are not supported by Cycles, so those laptops render on the CPU: use **Draft** to check a scene, then
+**Final** for delivery (minutes per view at 2000 px).

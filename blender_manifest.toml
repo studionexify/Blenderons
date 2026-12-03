@@ -1,15 +1,15 @@
 schema_version = "1.0.0"
 
 id = "bambu_slicer"
-version = "0.2.2"
+version = "0.3.0"
 name = "Bambu Slicer"
-tagline = "Slice meshes with Bambu Studio and preview G-code"
+tagline = "Slice with Bambu Studio, preview G-code, render prints"
 maintainer = "Studio Nexify <connect@studionexify.com>"
 type = "add-on"
 
 website = "https://github.com/studionexify/blenderons"
 
-tags = ["3D View", "Import-Export"]
+tags = ["3D View", "Import-Export", "Render"]
 
 blender_version_min = "4.2.0"
 
