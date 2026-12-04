@@ -19,8 +19,11 @@ Product renders of 3D-printed parts in Cycles: grey studio sweep, soft overhead 
    painted colours included. One material per filament colour. For other meshes (STL, OBJ…), select them and
    press **Make Selected Printed** (keeps their colours).
 2. Set **Finish** (PLA matte / satin / silk, PETG), **Layer** and **Line** width to match the print.
-3. **Build Studio** to preview, or go straight to **Render Views**: hero 3/4, front, side, top, back 3/4 and a
-   close-up, each auto-framed, saved as PNG next to the .blend (`//renders/`) plus a contact sheet.
+3. **Add Render Props**: backdrop, lights and camera. Move the model where you want it first.
+4. **Preview**: a quick draft of one view opens in the render window. This unlocks **Render**.
+5. **Render**: one view at a time in the render window, with a progress bar in the panel and the status bar.
+   Pick a **Size** and **Quality** (choose *Custom* for samples, noise threshold and denoise). PNGs go next to the
+   .blend (`//renders/`) plus a contact sheet. Esc in the render window stops the run.
 
 Layer lines are a shader on the object's local Z (the 3MF build direction): beads on walls, 45° lines on top
 faces, smooth bottoms. They fade out once a layer is smaller than about a pixel, so zoomed-out shots stay clean and

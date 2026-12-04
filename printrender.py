@@ -41,6 +41,7 @@ QUALITY = {
     "DRAFT": ("Draft", "Quick check of framing and colour", 16, 0.1),
     "WEB": ("Web", "Clean images for model sites and shops", 64, 0.04),
     "FINAL": ("Final", "Cleanest result, slowest", 160, 0.02),
+    "CUSTOM": ("Custom", "Set samples, noise and denoising yourself", 0, 0),
 }
 SIZES = {  # long edge in pixels
     "XS": ("Tiny 640 px", "Thumbnails, quick tests", 640),
@@ -59,6 +60,9 @@ class Defaults:
     line_strength = 1.0
     finish = "MATTE"
     quality = "WEB"
+    samples = 64
+    noise = 0.04
+    denoise = True
     size = "M"
     long_edge = 1600
     aspect = "4:3"
@@ -338,9 +342,8 @@ def _studio_collection(scene):
     for o in list(c.objects):  # rebuild from scratch each time
         data = o.data
         bpy.data.objects.remove(o)
-        for coll in (bpy.data.meshes, bpy.data.lights, bpy.data.cameras):
-            if data is not None and data.users == 0 and data.name in coll and coll[data.name] == data:
-                coll.remove(data)
+        if data is not None and data.users == 0:
+            bpy.data.batch_remove([data])  # one call frees it from whichever collection it lives in
     return c
 
 
@@ -428,12 +431,17 @@ def build_studio(settings, scene):
     return cam
 
 
-def setup_render(settings, scene):
+def setup_render(settings, scene, quality=None, size=None):
+    """Apply Cycles settings; quality / size override the chosen ones (used by the quick preview)."""
     r, cy = scene.render, scene.cycles
     r.engine = "CYCLES"
-    _, _, samples, noise = QUALITY[settings.quality]
+    quality = quality or settings.quality
+    _, _, samples, noise = QUALITY[quality]
+    denoise = True
+    if quality == "CUSTOM":
+        samples, noise, denoise = settings.samples, settings.noise, settings.denoise
     cy.samples, cy.adaptive_threshold, cy.use_adaptive_sampling = samples, noise, True
-    cy.use_denoising, cy.denoiser = True, "OPENIMAGEDENOISE"
+    cy.use_denoising, cy.denoiser = denoise, "OPENIMAGEDENOISE"
     cy.denoising_input_passes, cy.denoising_prefilter = "RGB_ALBEDO_NORMAL", "ACCURATE"
     # opaque plastic in a white studio: light settles after two bounces, more only costs time
     cy.max_bounces, cy.diffuse_bounces, cy.glossy_bounces = 4, 2, 2
@@ -451,7 +459,7 @@ def setup_render(settings, scene):
         scene.view_settings.view_transform = "AgX"
     scene.view_settings.look = "None"
     scene.view_settings.exposure = 0.0
-    a, edge = ASPECTS[settings.aspect], long_edge(settings)
+    a, edge = ASPECTS[settings.aspect], long_edge(settings, size)
     r.resolution_x, r.resolution_y = (edge, round(edge / a)) if a >= 1 else (round(edge * a), edge)
     r.resolution_percentage = 100
     r.film_transparent = False
@@ -459,8 +467,9 @@ def setup_render(settings, scene):
     r.image_settings.color_depth = "8"
 
 
-def long_edge(settings):
-    return SIZES[settings.size][2] or settings.long_edge
+def long_edge(settings, size=None):
+    size = size or settings.size
+    return SIZES[size][2] or settings.long_edge
 
 
 def _pick_device():
@@ -541,10 +550,19 @@ def selected_views(settings):
     return [v for v in VIEWS if getattr(settings, "view_" + v, False)]
 
 
+def studio_ready(scene):
+    return "PR Camera" in scene.objects and "PR Rig" in scene.objects
+
+
+def out_dir(settings):
+    d = settings.output_dir
+    return bpy.path.abspath(d) if bpy.data.filepath or not d.startswith("//") else os.path.abspath(d.lstrip("/"))
+
+
 def render_views(settings, scene, name="render", progress=None):
-    """Render every chosen view to PNG plus a contact sheet; returns the file paths."""
+    """Render every chosen view to PNG plus a contact sheet (headless / CLI); returns the file paths."""
     cam = build_studio(settings, scene)
-    out = bpy.path.abspath(settings.output_dir) if bpy.data.filepath or not settings.output_dir.startswith("//") else os.path.abspath(settings.output_dir.lstrip("/"))
+    out = out_dir(settings)
     os.makedirs(out, exist_ok=True)
     files = []
     views = selected_views(settings)
@@ -603,6 +621,11 @@ class PrintRenderSettings(PropertyGroup):
     line_strength: FloatProperty(name="Line Depth", default=1.0, min=0.0, max=3.0, description="How deep layer lines read (0 = smooth)", update=_sync)
     finish: EnumProperty(name="Finish", items=[("MATTE", "PLA Matte", ""), ("SATIN", "PLA Satin", ""), ("SILK", "PLA Silk", ""), ("PETG", "PETG", "")], update=_sync)
     quality: EnumProperty(name="Quality", items=[(k, n, d) for k, (n, d, _, _) in QUALITY.items()], default="WEB")
+    samples: IntProperty(name="Samples", default=64, min=1, max=4096, description="Maximum samples per pixel; adaptive sampling may stop earlier")
+    noise: FloatProperty(name="Noise Threshold", default=0.04, min=0.0, max=0.5, precision=3, description="Higher = faster and grainier before denoising")
+    denoise: BoolProperty(name="Denoise", default=True, description="Clean the grain with Intel Open Image Denoise")
+    preview_view: EnumProperty(name="Preview View", items=[(k, k.title(), "") for k in VIEWS], default="hero")
+    previewed: BoolProperty(default=False, options={"HIDDEN"})
     size: EnumProperty(name="Size", items=[(k, n, d) for k, (n, d, _) in SIZES.items()], default="M")
     long_edge: IntProperty(name="Long Edge", default=1600, min=256, max=8192, subtype="PIXEL")
     aspect: EnumProperty(name="Aspect", items=[(k, k, "") for k in ASPECTS], default="4:3")
@@ -653,38 +676,128 @@ class PRINTRENDER_OT_apply(Operator):
 
 class PRINTRENDER_OT_studio(Operator):
     bl_idname = "printrender.build_studio"
-    bl_label = "Build Studio"
-    bl_description = "Grey sweep, soft lights and a camera around the printed objects"
+    bl_label = "Add Render Props"
+    bl_description = "Add the backdrop, lights and camera around the printed objects"
     bl_options = {"REGISTER", "UNDO"}
 
     def execute(self, context):
         s = context.scene.print_render
+        if not products(context.scene):
+            self.report({"WARNING"}, "Import or mark a printed model first")
+            return {"CANCELLED"}
         cam = build_studio(s, context.scene)
         aim_camera(cam, s, context.scene, "hero")
+        s.previewed = False
         return {"FINISHED"}
 
 
-class PRINTRENDER_OT_render(Operator):
-    bl_idname = "printrender.render_views"
-    bl_label = "Render Views"
-    bl_description = "Render every ticked view and a contact sheet to the output folder"
+_RUN = {}  # live state of the running job; empty when idle
 
-    def execute(self, context):
-        s = context.scene.print_render
-        if not selected_views(s):
-            self.report({"WARNING"}, "Tick at least one view")
+
+def _redraw():
+    for w in bpy.context.window_manager.windows:
+        for a in w.screen.areas:
+            a.tag_redraw()
+
+
+def _on_done(*_):
+    _RUN["busy"] = False
+    _RUN["i"] += 1
+
+
+def _on_cancel(*_):
+    _RUN["busy"] = False
+    _RUN["stop"] = True
+
+
+def _end(context, message=None, level="INFO"):
+    h = bpy.app.handlers
+    for lst, fn in ((h.render_complete, _on_done), (h.render_cancel, _on_cancel)):
+        if fn in lst:
+            lst.remove(fn)
+    wm = context.window_manager
+    wm.event_timer_remove(_RUN["timer"])
+    wm.progress_end()
+    context.workspace.status_text_set(None)
+    _RUN.clear()
+    _redraw()
+
+
+class PRINTRENDER_OT_run(Operator):
+    bl_idname = "printrender.run"
+    bl_label = "Run"
+    bl_description = "Render one view at a time, in the render window, with progress"
+    mode: EnumProperty(items=[("PREVIEW", "Preview", ""), ("RENDER", "Render", "")], options={"HIDDEN"})
+
+    def invoke(self, context, event):
+        sc = context.scene
+        s = sc.print_render
+        if _RUN:
+            self.report({"WARNING"}, "A render is already running")
             return {"CANCELLED"}
-        if s.output_dir.startswith("//") and not bpy.data.filepath:
-            self.report({"WARNING"}, "Save the .blend first, or set an absolute output folder")
+        if not studio_ready(sc):
+            self.report({"WARNING"}, "Click Add Render Props first")
             return {"CANCELLED"}
-        name = bpy.path.display_name_from_filepath(bpy.data.filepath) or "render"
+        if self.mode == "PREVIEW":
+            jobs = [(s.preview_view, "DRAFT", "XS", None)]
+        else:
+            if not selected_views(s):
+                self.report({"WARNING"}, "Tick at least one view")
+                return {"CANCELLED"}
+            if s.output_dir.startswith("//") and not bpy.data.filepath:
+                self.report({"WARNING"}, "Save the .blend first, or set an absolute output folder")
+                return {"CANCELLED"}
+            out = out_dir(s)
+            os.makedirs(out, exist_ok=True)
+            name = bpy.path.display_name_from_filepath(bpy.data.filepath) or "render"
+            jobs = [(v, None, None, os.path.join(out, "%s_%s.png" % (name, v))) for v in selected_views(s)]
+            _RUN["sheet"] = os.path.join(out, "%s_sheet.png" % name)
         wm = context.window_manager
-        wm.progress_begin(0, len(selected_views(s)))
-        try:
-            files = render_views(s, context.scene, name, progress=lambda i, n, v: wm.progress_update(i))
-        finally:
-            wm.progress_end()
-        self.report({"INFO"}, "Saved %d image(s) to %s" % (len(files), os.path.dirname(files[0])))
+        _RUN.update(jobs=jobs, i=0, busy=False, stop=False, mode=self.mode, text="Starting...",
+                    timer=wm.event_timer_add(0.5, window=context.window))
+        bpy.app.handlers.render_complete.append(_on_done)
+        bpy.app.handlers.render_cancel.append(_on_cancel)
+        wm.progress_begin(0, len(jobs))
+        wm.modal_handler_add(self)
+        return {"RUNNING_MODAL"}
+
+    def modal(self, context, event):
+        if event.type != "TIMER" or _RUN.get("busy"):
+            return {"PASS_THROUGH"}
+        sc, s, wm = context.scene, context.scene.print_render, context.window_manager
+        jobs, i = _RUN["jobs"], _RUN["i"]
+        if _RUN["stop"]:
+            _end(context)
+            self.report({"WARNING"}, "Stopped")
+            return {"CANCELLED"}
+        if i >= len(jobs):
+            return self._finish(context)
+        view, quality, size, path = jobs[i]
+        _RUN["text"] = "%s %d/%d: %s" % ("Previewing" if self.mode == "PREVIEW" else "Rendering", i + 1, len(jobs), view)
+        wm.progress_update(i)
+        context.workspace.status_text_set("Print Render  |  %s  |  Esc in the render window stops" % _RUN["text"])
+        _redraw()
+        setup_render(s, sc, quality, size)
+        aim_camera(sc.camera, s, sc, view)
+        if path:
+            sc.render.filepath = path
+        _RUN["busy"] = True
+        bpy.ops.render.render("INVOKE_DEFAULT", write_still=bool(path))
+        return {"PASS_THROUGH"}
+
+    def _finish(self, context):
+        sc, s = context.scene, context.scene.print_render
+        files = [j[3] for j in _RUN["jobs"] if j[3] and os.path.exists(j[3])]
+        sheet = _RUN.get("sheet")
+        setup_render(s, sc)  # put the chosen quality back after a draft preview
+        _end(context)
+        if self.mode == "PREVIEW":
+            s.previewed = True
+            self.report({"INFO"}, "Preview done. Happy with it? Render, or move the view and preview again")
+        else:
+            if len(files) > 1:
+                contact_sheet(files, sheet)
+            self.report({"INFO"}, "Saved %d image(s) to %s" % (len(files), os.path.dirname(files[0]) if files else "?"))
         return {"FINISHED"}
 
 
@@ -696,44 +809,72 @@ class PRINTRENDER_PT_main(Panel):
     bl_category = "Print Render"
 
     def draw(self, context):
-        s, L = context.scene.print_render, self.layout
-        L.operator("printrender.import_3mf", icon="IMPORT")
-        L.operator("printrender.apply_material", icon="MATERIAL")
-        col = L.column(align=True)
-        col.use_property_split = True
-        col.use_property_decorate = False
-        col.prop(s, "finish")
-        col.prop(s, "layer_height", text="Layer (mm)")
-        col.prop(s, "line_width", text="Line (mm)")
-        col.prop(s, "line_strength")
-        L.separator()
-        L.operator("printrender.build_studio", icon="LIGHT_AREA")
-        col = L.column(align=True)
-        col.use_property_split = True
-        col.use_property_decorate = False
-        col.prop(s, "backdrop")
-        col.prop(s, "lens")
-        col.prop(s, "aspect")
-        col.prop(s, "size")
+        sc = context.scene
+        s, L = sc.print_render, self.layout
+        busy, ready = bool(_RUN), studio_ready(sc)
+
+        def box(title):
+            b = L.box()
+            b.label(text=title)
+            c = b.column(align=True)
+            c.use_property_split = True
+            c.use_property_decorate = False
+            return b, c
+
+        b, c = box("1  Bring in the model")
+        b.operator("printrender.import_3mf", icon="IMPORT")
+        b.operator("printrender.apply_material", icon="MATERIAL")
+        c.prop(s, "finish")
+        c.prop(s, "layer_height", text="Layer (mm)")
+        c.prop(s, "line_width", text="Line (mm)")
+        c.prop(s, "line_strength")
+        b.label(text="Then move the model where you want it", icon="INFO")
+
+        b, c = box("2  Add render props")
+        c.prop(s, "backdrop")
+        c.prop(s, "lens")
+        c.prop(s, "aspect")
+        r = b.row()
+        r.enabled = not busy
+        r.operator("printrender.build_studio", icon="LIGHT_AREA")
+
+        b, c = box("3  Preview")
+        c.prop(s, "preview_view", text="View")
+        r = b.row()
+        r.enabled = ready and not busy
+        r.operator("printrender.run", text="Preview", icon="RESTRICT_RENDER_OFF").mode = "PREVIEW"
+
+        b, c = box("4  Render")
+        c.prop(s, "size")
         if s.size == "CUSTOM":
-            col.prop(s, "long_edge")
-        col.prop(s, "quality")
-        col.prop(s, "output_dir")
-        box = L.box()
-        box.label(text="Views")
-        g = box.grid_flow(columns=2, align=True)
+            c.prop(s, "long_edge")
+        c.prop(s, "quality")
+        if s.quality == "CUSTOM":
+            c.prop(s, "samples")
+            c.prop(s, "noise")
+            c.prop(s, "denoise")
+        c.prop(s, "output_dir", text="Output")
+        g = b.grid_flow(columns=2, align=True)
         for v in VIEWS:
             g.prop(s, "view_" + v)
-        L.operator("printrender.render_views", icon="RENDER_STILL")
-        if context.scene.cycles.device == "CPU":
-            L.label(text="Rendering on CPU: Final takes minutes per view", icon="INFO")
+        r = b.row()
+        r.enabled = ready and s.previewed and not busy
+        r.scale_y = 1.4
+        r.operator("printrender.run", text="Render", icon="RENDER_STILL").mode = "RENDER"
+        if ready and not s.previewed and not busy:
+            b.label(text="Preview once to unlock Render", icon="LOCKED")
+        if busy:
+            n = len(_RUN["jobs"])
+            b.progress(factor=min(_RUN["i"] / n, 1.0), text=_RUN["text"])
+        if sc.cycles.device == "CPU":
+            b.label(text="CPU render: Draft/Web are quick, Final takes minutes", icon="INFO")
 
 
 def _menu_import(self, context):
     self.layout.operator(PRINTRENDER_OT_import_3mf.bl_idname, text="3MF, coloured (.3mf)")
 
 
-_classes = (PrintRenderSettings, PRINTRENDER_OT_import_3mf, PRINTRENDER_OT_apply, PRINTRENDER_OT_studio, PRINTRENDER_OT_render, PRINTRENDER_PT_main)
+_classes = (PrintRenderSettings, PRINTRENDER_OT_import_3mf, PRINTRENDER_OT_apply, PRINTRENDER_OT_studio, PRINTRENDER_OT_run, PRINTRENDER_PT_main)
 
 
 def register():
